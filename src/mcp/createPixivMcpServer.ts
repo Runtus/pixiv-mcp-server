@@ -11,6 +11,13 @@ import * as imagesTools from "../tools/images.js";
 import * as searchTools from "../tools/search.js";
 import { toCallToolResult } from "./toolResult.js";
 
+/** Empty / whitespace → undefined so SDK uses its default ranking date (yesterday YYYY-MM-DD). */
+const optionalRankDateSchema = z.preprocess((v) => {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v === "string" && v.trim() === "") return undefined;
+  return typeof v === "string" ? v.trim() : v;
+}, z.string().optional());
+
 export function createPixivMcpServer(pixiv: RPixiv): McpServer {
   const server = new McpServer(
     {
@@ -89,9 +96,12 @@ export function createPixivMcpServer(pixiv: RPixiv): McpServer {
     "pixiv_get_daily_ranks",
     {
       title: "Pixiv daily ranking",
-      description: "Top daily Pixiv illustrations (sample). Optional date YYYY-MM-DD.",
+      description:
+        "Top daily Pixiv illustrations. Optional `date` as YYYY-MM-DD; omit or leave empty to use Pixiv default (previous calendar day).",
       inputSchema: {
-        date: z.string().optional().describe("Date YYYY-MM-DD"),
+        date: optionalRankDateSchema.describe(
+          "Ranking date YYYY-MM-DD, or omit / empty for default (yesterday)"
+        ),
       },
     },
     async ({ date }) => {
@@ -101,12 +111,51 @@ export function createPixivMcpServer(pixiv: RPixiv): McpServer {
   );
 
   server.registerTool(
+    "pixiv_get_daily_rank_image",
+    {
+      title: "Pixiv daily ranking image",
+      description:
+        "Download the cover image for a daily-ranking entry (1–10). Uses the app ranking API URLs (reliable). Optional `date` YYYY-MM-DD; `rank` defaults to 1 (top).",
+      inputSchema: {
+        date: optionalRankDateSchema.describe(
+          "Ranking date YYYY-MM-DD, or omit / empty for default (yesterday)"
+        ),
+        rank: z
+          .number()
+          .int()
+          .min(1)
+          .max(10)
+          .optional()
+          .describe("Rank position 1–10 (default 1)"),
+        max_bytes: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("Max image bytes (default 2 MiB)"),
+      },
+    },
+    async ({ date, rank, max_bytes }) => {
+      const r = await rankingsTools.getDailyRankImage(
+        pixiv,
+        date,
+        rank ?? 1,
+        max_bytes
+      );
+      return toCallToolResult(r);
+    }
+  );
+
+  server.registerTool(
     "pixiv_get_weekly_ranks",
     {
       title: "Pixiv weekly ranking",
-      description: "Top weekly Pixiv illustrations. Optional week anchor date YYYY-MM-DD.",
+      description:
+        "Top weekly Pixiv illustrations. Optional reference `date` YYYY-MM-DD; omit or empty for Pixiv default (previous calendar day).",
       inputSchema: {
-        date: z.string().optional().describe("Week reference date YYYY-MM-DD"),
+        date: optionalRankDateSchema.describe(
+          "Week reference date YYYY-MM-DD, or omit / empty for default"
+        ),
       },
     },
     async ({ date }) => {
@@ -119,9 +168,12 @@ export function createPixivMcpServer(pixiv: RPixiv): McpServer {
     "pixiv_get_monthly_ranks",
     {
       title: "Pixiv monthly ranking",
-      description: "Top monthly Pixiv illustrations. Optional month anchor date YYYY-MM-DD.",
+      description:
+        "Top monthly Pixiv illustrations. Optional reference `date` YYYY-MM-DD; omit or empty for Pixiv default (previous calendar day).",
       inputSchema: {
-        date: z.string().optional().describe("Month reference date YYYY-MM-DD"),
+        date: optionalRankDateSchema.describe(
+          "Month reference date YYYY-MM-DD, or omit / empty for default"
+        ),
       },
     },
     async ({ date }) => {

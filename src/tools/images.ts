@@ -8,6 +8,23 @@ import { logger, logError } from "../config.js";
 
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 
+/** Axios may return Buffer (Node/Bun) or ArrayBuffer for responseType arraybuffer. */
+function toArrayBuffer(
+  data: unknown
+): ArrayBuffer | null {
+  if (!data) return null;
+  if (data instanceof ArrayBuffer) return data;
+  if (Buffer.isBuffer(data)) {
+    const u = new Uint8Array(data.length);
+    u.set(data);
+    return u.buffer;
+  }
+  if (data instanceof Uint8Array) {
+    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+  }
+  return null;
+}
+
 function mimeFromUrl(imageUrl: string): string {
   if (imageUrl.endsWith(".gif")) return "image/gif";
   if (imageUrl.endsWith(".png")) return "image/png";
@@ -29,21 +46,24 @@ export async function getImageStream(
       };
     }
 
-    if (!imageUrl.includes("pixiv")) {
+    const hostOk =
+      imageUrl.includes("pixiv") || imageUrl.includes("pximg.net");
+    if (!hostOk) {
       return {
         content: [
           {
             type: "text",
-            text: "Error: URL must be a valid Pixiv image URL",
+            text: "Error: URL must be a Pixiv CDN URL (pixiv.net or pximg.net)",
           },
         ],
         isError: true,
       };
     }
 
-    const imageData = await pixiv.getPixivStream(imageUrl, "arraybuffer");
+    const raw = await pixiv.getPixivStream(imageUrl, "arraybuffer");
+    const imageData = toArrayBuffer(raw);
 
-    if (!imageData || !(imageData instanceof ArrayBuffer)) {
+    if (!imageData || imageData.byteLength === 0) {
       return {
         content: [{ type: "text", text: "Error: Failed to retrieve image data" }],
         isError: true,
